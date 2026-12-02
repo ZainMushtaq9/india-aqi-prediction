@@ -1,0 +1,13 @@
+India AQI next-day category prediction - run summary
+Model: HistGradientBoostingClassifier (max_iter=350, learning_rate=0.06, l2=1.0, class_weight=balanced, random_state=42)
+Rows after cleaning: 235,005 | Model rows after warm-up trim: 232,677
+Train rows: 212,296 | Test rows (final 90 days): 20,381
+Test accuracy (HistGradientBoosting): 0.7179
+Test macro F1 (HistGradientBoosting): 0.5655
+Test weighted F1 (HistGradientBoosting): 0.7222
+Test balanced accuracy (HistGradientBoosting): 0.6192
+Persistence baseline accuracy: 0.7238
+Persistence baseline macro F1: 0.4846
+Majority-class baseline accuracy: 0.4235
+ROC-AUC macro one-vs-rest: 0.9175
+CV accuracy (3-fold, 30k-row training subsample): mean 0.6878, std 0.0027
