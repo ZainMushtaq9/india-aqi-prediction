@@ -1,0 +1,11 @@
+date,state,area,aqi_value,air_quality_status,prominent_pollutants
+2022-12-10,Karnataka,Gadag,500,Severe,PM10
+2024-10-07,Manipur,Imphal,500,Severe,PM2.5
+2023-03-09,Madhya Pradesh,Ujjain,500,Severe,PM2.5
+2023-03-10,Madhya Pradesh,Ujjain,500,Severe,PM2.5
+2023-04-04,Andhra Pradesh,Vijayawada,500,Severe,PM2.5
+2024-11-18,Delhi,Delhi,494,Severe,PM2.5
+2023-11-03,Uttar Pradesh,Greater Noida,494,Severe,PM2.5
+2023-11-04,Uttar Pradesh,Greater Noida,490,Severe,PM2.5
+2022-12-30,Bihar,Siwan,488,Severe,PM2.5
+2023-06-23,Meghalaya,Shillong,484,Severe,PM10

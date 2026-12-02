@@ -1,0 +1,3 @@
+Approach,Macro F1,Weighted F1,Balanced acc.,Accuracy
+Persistence (tomorrow = today),0.485,0.724,0.486,0.724
+HistGradientBoosting,0.566,0.722,0.619,0.718

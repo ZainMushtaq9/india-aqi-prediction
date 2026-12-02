@@ -1,0 +1,4 @@
+,aqi_value,number_of_monitoring_stations,status_code
+aqi_value,1.0,0.0776295803010222,0.9261997781559704
+number_of_monitoring_stations,0.0776295803010222,1.0,0.0779102415951888
+status_code,0.9261997781559704,0.0779102415951888,1.0

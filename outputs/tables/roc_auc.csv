@@ -1,0 +1,2 @@
+model,roc_auc_macro_ovr
+HistGradientBoosting,0.9175
