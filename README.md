@@ -1,42 +1,41 @@
-# India AQI Prediction — India Air Quality Index (AQI) Dataset
-An ML notebook, with a full 30-cell EDA,
-model training and validation.
-Training and results are identical to the checked baseline (same city-day
-panel, same lag/rolling features, same 90-day time-based holdout, same
-HistGradientBoosting settings: max_iter=350, learning_rate=0.06, l2=1.0,
-class_weight=balanced). Only the variable names were renamed consistently
-throughout the notebook, and 30 EDA cells (EDA 1–30) were added. No new
-models were added and nothing in the training pipeline was changed.
-- **Dataset:** India Air Quality Index (AQI) Dataset — 235,005 city-day records after cleaning (235,785 as shipped), 291 cities in 32 states, 1 April 2022 – 30 April 2025, target next day's `air_quality_status` (Good, Satisfactory, Moderate, Poor, Very Poor, Severe)
-- **Notebook:** `india-aqi-prediction.ipynb` (40 code cells, 0 markdown cells, executed, no errors)
-- **Full report:** `REPORT.md`
-## Results (verified, test set n=20,381, final 90 days)
-The baseline states no accuracy figure, so these are the verified numbers. On plain accuracy the model does **not** beat persistence (0.7179 vs 0.7238) — but it beats it clearly on macro F1 (0.5655 vs 0.4846) and balanced accuracy (0.6192 vs 0.486), by finding far more of the rare Poor and Very Poor days.
-| Model | Accuracy | Balanced accuracy | F1 (macro) | ROC-AUC (macro OvR) |
-|---|---|---|---|---|
-| HistGradientBoosting | **0.7179** | 0.6192 | 0.5655 | 0.9175 |
-| Persistence (tomorrow = today) | 0.7238 | 0.486 | 0.4846 | — |
-Per class, HistGradientBoosting: Good 0.69/0.73/0.71; Satisfactory 0.77/0.70/0.73; Moderate 0.74/0.75/0.75; Poor 0.38/0.61/0.47; Very Poor 0.27/0.43/0.34; Severe 0.33/0.50/0.40 on just 2 test days. Confusion matrix (test, n=20,381): [[1479, 519, 38, 2, 1, 0], [624, 6025, 1900, 77, 5, 0], [29, 1205, 6478, 888, 18, 0], [2, 28, 306, 615, 63, 1], [3, 1, 12, 26, 33, 1], [0, 0, 0, 0, 1, 1]].
-3-fold CV (30,000-row training subsample): mean **0.6878**, std 0.0027; fold scores 0.6843, 0.6883, 0.6908. Strongest feature: today's AQI value 0.3039 (permutation importance); everything else is 0.008 or less. Majority-class baseline: 0.4235.
-## Graphs
-![Target balance](outputs/figures/eda05_target_balance.png)
-![Ranked correlation with target](outputs/figures/eda25_feature_target_corr.png)
-![Confusion matrix](outputs/figures/confusion_matrix.png)
-![Feature importance](outputs/figures/feature_importance.png)
-![ROC curve](outputs/figures/roc_curve.png)
-![Learning curve](outputs/figures/learning_curve.png)
-## What's inside
-- `india-aqi-prediction.ipynb` — clean notebook: 40 code cells only (0 markdown cells), 30 EDA code cells (EDA 1–EDA 30),
-next-day AQI-category prediction with HistGradientBoosting, validation (CV, confusion matrix, ROC, classification report, learning curve)
-- `data/aqi.csv` — dataset (235,785 rows as shipped)
-- `outputs/figures/` — 26 PNG charts
-- `outputs/tables/` — 27 CSV tables (model comparison, CV, classification report, dataset summary, …)
-## How to run
-```bash
-cd 43-india-aqi-prediction
-~/workspace/venv_nb/bin/python -m nbconvert --to notebook --execute \
-india-aqi-prediction.ipynb \
---output india-aqi-prediction.ipynb \
---ExecutePreprocessor.timeout=1200
-```
-Runs in roughly 25 minutes, most of it the learning-curve step, and regenerates `outputs/figures/` and `outputs/tables/`.
+# India AQI Prediction — Next-Day Air Quality Category
+
+Predict tomorrow's air-quality category (Good to Severe) for Indian cities from today's AQI and its recent history — and check the model honestly against the persistence baseline.
+
+## Results
+
+| Model | Test accuracy | Precision (macro) | Recall (macro) | F1 (macro) | ROC-AUC (macro) | CV macro F1 (3-fold) |
+|---|---|---|---|---|---|---|
+| **RandomForest** | **0.7218** | 0.5125 | 0.4284 | **0.4565** | 0.8613 | **0.5915** |
+| LogisticRegression | 0.7057 | 0.5046 | 0.6129 | 0.5439 | — | — |
+| DecisionTree | 0.6977 | 0.4405 | 0.5076 | 0.4605 | — | — |
+
+- Test set: **20,481 held-out days** (30 January–30 April 2025, time-based split, never shuffled).
+- Persistence baseline (tomorrow = today): **0.7220 accuracy / 0.4836 macro F1** — the model does **not** beat it. Majority-class baseline: **0.4231**.
+- Train accuracy 0.9998 vs test 0.7218 — the forest memorises training rows; test and CV are the honest numbers.
+- Final live demo in the notebook: **2/3 CORRECT** on three sampled test days (the miss is an off-by-one-band error).
+- Honest finding: a lag-and-rolling-mean model adds nothing over persistence on this panel. Full discussion in `REPORT.md`.
+
+## Data
+
+Daily AQI records for Indian cities, 1 April 2022 to 30 April 2025 — **235,785 rows**, 291 areas, 32 states, in `data_aqi.csv`. AQI mean 111.13, median 92, range 3–500; strongly seasonal (January mean 152.39, July 62.84, November 161.12). The modelling panel is 234,912 rows after per-city lag features are built (10 features: AQI value, 1- and 2-day lags, 7-day rolling mean, day-to-day change, yesterday's category and band, month, weekday, station count). **The data file is not shipped in the repository** — place `data_aqi.csv` in the same folder as the notebook to rerun it.
+
+Today's AQI and its own history carry almost 80% of the Random Forest importance (aqi_value 0.2539, aqi_roll7 0.1672, aqi_lag1 0.1645, aqi_lag2 0.1179) — which is why the model cannot beat persistence: it is, in effect, a smoothed version of yesterday's value.
+
+![AQI value distribution](figures/aqi-distribution.png)
+
+![National monthly mean AQI](figures/monthly-mean-aqi.png)
+
+![ROC curves one-vs-rest (RandomForest)](figures/roc-curves.png)
+
+![RandomForest feature importances](figures/feature-importance.png)
+
+## Files
+
+- `43-india-aqi-prediction-github.ipynb` — the full analysis, 34 code cells, executed with stored outputs (0 errors). Loads the local `data_aqi.csv`, builds per-city lag features, trains three models on a time-based split, and scores them against the persistence baseline.
+- `REPORT.md` — the complete report: gap, innovation, methodology, dataset, results, validation, prediction demo, future plan, references, and rerun notes.
+- `figures/` — the notebook's own plot outputs: AQI distribution, monthly mean AQI, ROC curves, feature importance, last-120-days AQI.
+
+## Rerunning
+
+Python 3.12 with NumPy, pandas, Matplotlib and scikit-learn. Place `data_aqi.csv` in the same folder as the notebook and run it top to bottom — it regenerates `results_summary.csv`. All random seeds are fixed (`random_state=42`), so a rerun gives the same numbers. Runtime is a few minutes on the 235,785-row panel.
