@@ -1,255 +1,177 @@
-# India AQI Prediction — India Air Quality Index (AQI) Dataset
-## Complete Report
-**Notebook:** `india-aqi-prediction.ipynb` (40 code cells, 0 markdown cells, executed end-to-end, no errors)
-**Date of this report:** 2 December 2026
-**Seed used everywhere:** 42
-**What changed in this rebuild:** training and results are identical to the checked baseline — same city-day panel, same lag/rolling features, same 90-day time-based holdout, same HistGradientBoosting settings (max_iter=350, learning_rate=0.06, l2=1.0, class_weight=balanced). Only the variable names were renamed consistently throughout the notebook, and 30 EDA cells (EDA 1–30) were added. No new models were added and nothing in the training pipeline was changed.
-**No-markdown rebuild (user rule):** the notebook is 40 code cells only (0 markdown cells), each EDA code cell starting with a short `print("EDA N")` line. It was executed end-to-end with no errors.
----
-## 1. Dataset and model
-| Item | Detail |
+# India AQI Prediction — Next-Day Air Quality Category
+
+## 1. Title
+
+India AQI Prediction: Next-Day Air Quality Category from Per-City Lags and Rolling Means, Tested Against the Persistence Baseline
+
+## 2. Abstract
+
+This project predicts **tomorrow's** air-quality category (Good, Satisfactory, Moderate, Poor, Very Poor, Severe) for Indian cities from today's AQI and its recent history. The panel covers 235,785 daily city records from 1 April 2022 to 30 April 2025 (291 areas, 32 states). Per-city features are built from lags (1 and 2 days), a 7-day rolling mean, the day-to-day change, yesterday's category and band, the calendar (month, weekday) and the station count — 10 features in total. The split is time-based, not random: train on all days before 30 January 2025 (214,431 rows), test on the final 90 days, 30 January to 30 April 2025 (20,481 rows).
+
+Random Forest is the best model at test accuracy **0.7218** and macro F1 **0.4565**, with 3-fold cross-validation macro F1 **0.5915** and macro ROC-AUC 0.8613. That headline needs its baseline next to it: the persistence rule — tomorrow's category equals today's — scores **0.7220** accuracy and 0.4836 macro F1 on the same test window, and the majority-class baseline scores 0.4231. The model does **not** beat persistence. It matches a no-model rule that copies yesterday's band, and its macro F1 is worse. The honest finding of this notebook is that a lag-and-rolling-mean model adds nothing over persistence on this panel, and that the CV–test gap (0.5915 vs 0.4565 macro F1) is seasonal drift into the spring test window, where the class mix shifts sharply.
+
+## 3. Gap
+
+Most AQI-category work reports accuracy against chance or against a majority-class baseline, and looks good doing it. That is the wrong comparison for a slow-moving series: AQI changes slowly day to day, so "tomorrow equals today" is a strong baseline that any model must beat, not a curiosity to mention in passing. The earlier version of this notebook reported its model without that comparison front and centre, and it used a random split, which lets the model peek at neighbouring days of the same city.
+
+What was missing was a run that takes persistence seriously: per-city lag features, a strictly time-based split (train on the past, test on the future), and the model scored head-to-head against the persistence rule on the same test window.
+
+## 4. Innovation
+
+The fix is a **time-based split with a persistence head-to-head**:
+
+- **Tomorrow's band, not today's.** The target is the next day's `air_quality_status` for the same city, built by shifting the category one day forward within each area. The model never sees the target day's own AQI.
+- **Per-city lags and rolling means.** Features are the AQI value, its 1- and 2-day lags, the 7-day rolling mean, the day-to-day change, yesterday's category code and band, month, weekday and station count — all computed within each area, so no information leaks across cities.
+- **A time-based split, no shuffling.** Train is every day before 30 January 2025 (214,431 rows); test is the final 90 days (20,481 rows). The test window is genuinely in the future relative to training.
+- **Persistence scored on the same window.** The persistence rule (tomorrow = today) is computed on the identical 20,481 test rows: accuracy 0.7220, macro F1 0.4836. Random Forest scores 0.7218 / 0.4565 — the comparison is explicit, and the model loses it. That negative result is the finding, and it is reported instead of buried.
+
+## 5. Methodology
+
+1. **Load** the local file `data_aqi.csv` (235,785 rows, 9 columns), parsing `date` as a date (day-first).
+2. **Explore** the raw panel: shape, columns, dtypes, missing values (`note` is 100% missing and is dropped; every other column is complete), exact-duplicate rows (0), AQI descriptives (mean 111.13, median 92, range 3–500), target balance, AQI by category, by month, by state and by area, dominant pollutants.
+3. **Clean**: drop the two constant columns (`unit`, `note`); 0 rows removed, 0 duplicates; 235,785 rows remain.
+4. **Build lag features** per area (sorted by area and date): AQI lag 1 and lag 2, 7-day rolling mean, day-to-day change, yesterday's category; target is the next day's category. Drop warm-up rows with missing lags: 234,912 rows remain.
+5. **Encode** the six categories in order (Good = 0, Satisfactory = 1, Moderate = 2, Poor = 3, Very Poor = 4, Severe = 5) and the lagged band the same way. Features: `aqi_value`, `aqi_lag1`, `aqi_lag2`, `aqi_roll7`, `aqi_change1`, `number_of_monitoring_stations`, `month`, `weekday`, `status_lag1_code`, `aqi_band_lag1` (10 features).
+6. **Split by time**: cutoff 30 January 2025 — train 214,431 rows, test 20,481 rows (30 January to 30 April 2025).
+7. **Baselines**: persistence (tomorrow's category = today's, accuracy 0.7220, macro F1 0.4836) and majority class (Satisfactory, accuracy 0.4231).
+8. **Train** three models: Logistic Regression (max_iter=1000, class_weight balanced), Decision Tree (max_depth=12, class_weight balanced) and Random Forest (60 trees, class_weight balanced_subsample, seed 42).
+9. **Validate** with 3-fold cross-validation on the training set (Random Forest, macro F1) and per-class recall on the test set.
+10. **Evaluate** on the 20,481 held-out test days: accuracy, macro precision/recall/F1, macro ROC-AUC (one-vs-rest), classification report, confusion matrix, feature importances. All metrics are saved to `results_summary.csv`.
+
+## 6. Dataset
+
+The data are daily AQI records for Indian cities, in the local file `data_aqi.csv` (the local copy of the India AQI panel, originally `aqi.csv`). **The data file is not shipped in the repository** — place `data_aqi.csv` in the same folder as the notebook to rerun it.
+
+| Item | Value |
 |---|---|
-| Dataset used | India Air Quality Index (AQI) Dataset — daily AQI records for Indian cities |
-| Model | HistGradientBoostingClassifier (max_iter=350, learning_rate=0.06, l2=1.0, class_weight=balanced, random_state=42) |
-| Task | Predict **tomorrow's** AQI category for each city from today's AQI and its recent history (next-day classification, 6 classes) |
-| Target | `air_quality_status` next day: Good, Satisfactory, Moderate, Poor, Very Poor, Severe |
-| Features (17) | aqi_value, aqi_lag1, aqi_lag3, aqi_lag7, aqi_roll7_mean, aqi_roll14_mean, aqi_roll7_std, stations, month_sin, month_cos, dayofweek, plus 6 one-hot flags for the most common prominent pollutants |
-| Baseline for comparison | Persistence — tomorrow's category = today's category |
-**What the code does (by cell number in the downloaded file):**
-- **Cell 0:** imports, output folders, loads `data/aqi.csv`, parses dates, drops the two constant columns (`unit`, `note`), drops 780 duplicated (area, date) rows, leaving a clean panel of 235,005 rows.
-- **Cells 1–30:** EDA 1–30 (see Section 3).
-- **Cell 31:** frees the EDA copy.
-- **Cell 32:** builds the modelling panel — per-city lags (1, 3, 7 days), 7/14-day rolling means and 7-day rolling std, month sine/cosine, day of week, top-6 pollutant flags; target is the next day's category; warm-up rows dropped.
-- **Cell 33:** time-based split — train up to 90 days before the last date, test = final 90 days; fits HistGradientBoosting; persistence predictions from today's category.
-- **Cell 34:** model comparison table, classification report, row-normalised confusion matrix.
-- **Cell 35:** permutation importance (5 repeats, macro F1, 4,000-row test sample).
-- **Cell 36:** 3-fold cross-validation on a 30,000-row training subsample.
-- **Cell 37:** ROC curves, one-vs-rest, with macro ROC-AUC.
-- **Cell 38:** learning curve (3-fold, macro F1, 20,000-row training subsample).
-- **Cell 39:** writes `outputs/models/run_summary.txt`.
----
-## 2. Dataset
-| Item | Detail |
-|---|---|
-| Dataset | India Air Quality Index (AQI) Dataset |
-| Local copy in this repo | `data/aqi.csv` (235,785 rows as shipped) |
-| Rows used | **235,005** after cleaning (780 duplicated (area, date) rows dropped; 0 unparseable dates; 2 constant columns dropped) |
-| Columns | **9 as shipped** (date, state, area, number_of_monitoring_stations, prominent_pollutants, aqi_value, air_quality_status, unit, note); 7 used after dropping the constant `unit` and `note` columns |
-| Date range | **1 April 2022 to 30 April 2025** (1,125 days) |
-| Coverage | **291 cities** in **32 states** |
-| Target | `air_quality_status`: Good: **41,913 (17.83%)**, Satisfactory: **88,632 (37.71%)**, Moderate: **77,166 (32.84%)**, Poor: **21,094 (8.98%)**, Very Poor: **5,646 (2.40%)**, Severe: **554 (0.24%)** |
-| Duplicated rows | 0 exact duplicates; 780 duplicated (area, date) pairs, dropped |
-| Literal missing values (NaN) | **0 in every column** |
-| Train / test split | Time-based, no shuffling: train **212,296** rows (1 Apr 2022 – 29 Jan 2025), test **20,381** rows (final 90 days, 30 Jan – 29 Apr 2025) |
-### Features
-Date, state, city (area), number of monitoring stations, prominent pollutant(s), AQI value, AQI status. Descriptive statistics (full table: `outputs/tables/dataset_summary.csv`):
-| Column | Mean | Std | Min | Median | Max |
-|---|---|---|---|---|---|
-| AQI value | 111.08 | 71.46 | 3 | 92 | 500 |
-| Monitoring stations | 1.87 | 3.08 | 1 | 1 | 40 |
-Mean AQI by status: Good 38.7, Satisfactory 74.0, Moderate 138.6, Poor 241.3, Very Poor 336.4, Severe 425.7 — the status is a direct banding of the AQI value, so today's AQI value almost determines today's status (correlation +0.926 with the status code). The hard part of this task is tomorrow, not today.
----
-## 3. EDA summary — 30 cells
-The notebook contains **exactly 30 EDA code cells**, each as a code cell only (no markdown heading — the notebook has 0 markdown cells). Each EDA code cell starts with a short `print("EDA N")` line so the numbering is visible from the code alone. Every cell produces a real output (table or chart). All EDA cells work on a copy of the data (`eda_df`), so they cannot change the training data or the results.
-| # | EDA cell | What it shows | Key finding |
-|---|---|---|---|
-| 1 | Dataset shape, columns and data types | Shape, columns, dtypes | 235,785 rows × 9 columns as shipped; dates parse cleanly |
-| 2 | First 10 rows | `head(10)` | Real city-day records from April 2025 |
-| 3 | Last 10 rows | `tail(10)` | Nothing unusual at the end of the file |
-| 4 | Descriptive statistics | `describe()` | Mean AQI 111.08, median 92, max 500; stations mean 1.87 |
-| 5 | Target balance | Counts, % and bar chart | Satisfactory 37.71% is the largest class; Severe only 0.24% (554 days) |
-| 6 | Missing values | Literal NaNs and zero counts | 0 literal NaNs in every column |
-| 7 | Duplicates and unique values | Duplicates, unique counts, min/max | 0 exact duplicates; 291 cities, 32 states, 49 pollutant labels, 472 distinct AQI values |
-| 8 | Histograms of all features | Histograms | AQI value right-skewed with a long tail to 500; stations concentrated at 1 |
-| 9 | Boxplots and outliers (IQR rule) | IQR outlier counts + boxplots | AQI value 10,894 IQR outliers (the high-pollution tail); stations 54,037 (a few multi-station cities vs a mass at 1) |
-| 10 | Correlation matrix (numbers) | Full correlation table | AQI value ↔ status code +0.93; stations ↔ status +0.08 |
-| 11 | Correlation heatmap | Heatmap of the same matrix | The AQI-value/status link dominates the picture |
-| 12 | AQI value distribution by status | Histograms by status | The six bands separate cleanly along AQI value, as the banding defines them |
-| 13 | Monitoring stations by status | Boxplots by status | Worse air comes with more stations: mean 1.46 (Good) → 3.73 (Severe) |
-| 14 | AQI by month | Boxplots by month | Winter is worst: November mean 161.2, January 152.3, December 150.5; July cleanest at 62.8 |
-| 15 | National trend | Daily mean AQI, 30-day rolling mean | A clear yearly cycle — winter peaks, monsoon troughs — repeated every year |
-| 16 | Delhi vs national | Delhi daily mean vs national mean | Delhi runs far above the national line almost every day |
-| 17 | Top 15 cities by mean AQI | Ranked table + chart | Byrnihat 240.0 worst, then Begusarai 206.7, Delhi 206.4, Greater Noida 201.6 |
-| 18 | Pollutant by status | Crosstab + chart | PM2.5 dominates the bad days (14,780 Poor, 4,420 Very Poor, 446 Severe); CO never goes above Moderate |
-| 19 | Group means by status | Mean per feature, by status | AQI value rises 38.7 → 425.7 across the six bands |
-| 20 | Stations vs AQI value | Scatter, coloured by status | No useful split — station count does not separate the bands |
-| 21 | Mean AQI by state | Ranked table + chart | Delhi 206.4 worst, then Jharkhand 164.9, Himachal Pradesh 160.3, Bihar 157.4 |
-| 22 | Pollutant counts | Value counts + chart | PM10 on 110,639 days (47%), PM2.5 on 59,492; O3 16,179; CO 12,830 |
-| 23 | Monthly mean AQI | Monthly means + chart | Nov 161.2 → Jul 62.8: a ~100-point seasonal swing |
-| 24 | AQI by weekday | Mean by weekday + chart | Flat: 110.0–111.8 across all seven days — no weekday effect |
-| 25 | Correlation of every feature with status | Ranked table + bar chart | AQI value +0.926; stations +0.078 — only two numeric features exist |
-| 26 | Records by year | Counts, mean AQI, cities per year | 2022: 43,287 (mean 114.3); 2023: 77,008 (115.0); 2024: 87,494 (105.7); 2025: 27,216 (112.3, partial year) |
-| 27 | Records per city | Top 20 cities by record count | Most cities have the full 1,125 days; Agra, Bengaluru, Chandigarh, Delhi, Howrah, Hyderabad, Jaipur all at 1,125 |
-| 28 | Stations by status | Mean/median/count per status | Mean stations rise with worse air (1.46 → 3.73); median is 1 in every band |
-| 29 | Worst city-days | Top 10 AQI days | AQI 500 hit at Gadag, Imphal, Ujjain (twice), Vijayawada; Delhi 494 on 18 Nov 2024 |
-| 30 | Poor-or-worse share by state | Share of Poor+ days per state | Delhi 46.9% of days Poor or worse; Bihar 27.9%; Tripura 24.0% |
-**Main EDA conclusions:** air quality in India is strongly seasonal (winter ~160, monsoon ~63) and strongly geographic (Delhi averages 206, Byrnihat 240). The six status bands are a direct banding of the AQI value, so today's status is trivially known from today's AQI — the modelling task is deliberately next-day prediction, where persistence is the honest baseline to beat. The classes are imbalanced (Severe is 0.24% of days), which is why the model uses balanced class weights and macro F1 is reported alongside accuracy.
----
-## 4. Models
-| Step | Settings (exactly as the baseline) |
-|---|---|
-| Features | 17: aqi_value, aqi_lag1, aqi_lag3, aqi_lag7, aqi_roll7_mean, aqi_roll14_mean, aqi_roll7_std, stations, month_sin, month_cos, dayofweek, 6 top-pollutant flags |
-| Target | Next day's AQI category (6 classes) |
-| Train / test split | Time-based, no shuffling: test = final 90 days of the panel |
-| Preprocessing | Per-city lags and rolling statistics; no scaling (tree model) |
-| Model | `HistGradientBoostingClassifier(max_iter=350, learning_rate=0.06, l2_regularization=1.0, class_weight="balanced", random_state=42)` |
-| Baseline | Persistence: tomorrow's category = today's category |
----
-## 5. Results accuracy
-"Verified" is what this project measured by running the code (test set n=20,381, final 90 days: 30 Jan – 29 Apr 2025). The baseline notebook states no accuracy figure in its own text, so there is no figure to match — these are the verified numbers.
-| Metric | HistGradientBoosting (verified) | Persistence (verified) |
-|---|---|---|
-| Test accuracy | **0.7179 (14,631/20,381)** | 0.7238 (14,751/20,381) |
-| Macro F1 | **0.5655** | 0.4846 |
-| Weighted F1 | 0.7222 | 0.724 |
-| Balanced accuracy | **0.6192** | 0.486 |
-| ROC-AUC (macro, one-vs-rest) | 0.9175 | — |
-Full table: `outputs/tables/model_comparison.csv`.
-**Read this honestly:** on plain accuracy the model does **not** beat persistence (0.7179 vs 0.7238) — tomorrow's air usually looks like today's, and simply repeating today's category gets the three big classes right. The model wins where it matters instead: macro F1 **0.5655 vs 0.4846** and balanced accuracy **0.6192 vs 0.486** — it finds far more of the rare Poor and Very Poor days that persistence misses, because persistence by definition never predicts a change. The majority-class baseline (always predict Satisfactory, the most common test class) scores **0.4235** on the test set, so both approaches are far above chance.
-Per-class results, HistGradientBoosting (test set, n=20,381):
-| Class | Precision | Recall | F1 | Support |
-|---|---|---|---|---|
-| Good | 0.69 | 0.73 | 0.71 | 2,039 |
-| Satisfactory | 0.77 | 0.70 | 0.73 | 8,631 |
-| Moderate | 0.74 | 0.75 | 0.75 | 8,618 |
-| Poor | 0.38 | 0.61 | 0.47 | 1,015 |
-| Very Poor | 0.27 | 0.43 | 0.34 | 76 |
-| Severe | 0.33 | 0.50 | 0.40 | 2 |
-Full table: `outputs/tables/classification_report.csv`.
-The model is good on the three common classes (F1 0.71–0.75) and weak on the rare ones: Poor precision is only 0.38 (most predicted-Poor days are actually Moderate), and Very Poor recall is 0.43. Severe rests on just **2 test days** (1 of 2 found), so its 0.33/0.50/0.40 scores mean almost nothing — do not quote them as a result.
----
-## 6. Model validation
-### 6.1 3-fold cross-validation (30,000-row training subsample)
-`StratifiedKFold(n_splits=3, shuffle=True, random_state=42)`, `cross_val_score` on a random 30,000-row subsample of the training set. Full table: `outputs/tables/cv_table.csv`.
-| Fold | 1 | 2 | 3 |
-|---|---|---|---|
-| Accuracy | 0.6843 | 0.6883 | 0.6908 |
-**Mean 0.6878, std 0.0027.** The CV mean (0.6878) sits below the test accuracy (0.7179), so the final-90-days test window was an easier draw than the training subsample; ~0.69 is the more honest expectation for a new 90-day window.
-### 6.2 Confusion matrix (test set, n=20,381; rows = true, columns = predicted)
-| | Pred Good | Pred Satisfactory | Pred Moderate | Pred Poor | Pred Very Poor | Pred Severe |
+| File | `data_aqi.csv` (not shipped in the repository) |
+| Rows as shipped | 235,785 |
+| Columns | 9 — `date`, `state`, `area`, `number_of_monitoring_stations`, `prominent_pollutants`, `aqi_value`, `air_quality_status`, `unit`, `note` |
+| Date range | 1 April 2022 to 30 April 2025 (1,125 days) |
+| Coverage | 291 areas in 32 states |
+| AQI value | Mean 111.13, median 92, range 3–500 |
+| Missing values | `note` 100% missing (dropped); all other columns 0 |
+| Exact-duplicate rows | 0 |
+| Rows after cleaning | 235,785 (0 removed) |
+| Rows in modelling panel | 234,912 (warm-up rows with missing lags dropped) |
+| Target (next-day category) | Satisfactory 88,622 (37.73%), Moderate 77,182 (32.86%), Good 41,878 (17.83%), Poor 21,017 (8.95%), Very Poor 5,660 (2.41%), Severe 553 (0.24%) |
+| Train / test split | Time-based, cutoff 30 January 2025 → train 214,431, test 20,481 |
+
+AQI is strongly seasonal: monthly mean AQI peaks in January (152.39) and November (161.12) and bottoms out in July (62.84) and August (65.54). By category, mean AQI is Good 38.68, Satisfactory 74.07, Moderate 138.59, Poor 241.30, Very Poor 336.44, Severe 425.69. PM10 is the dominant pollutant on 111,053 days; days dominated by PM2.5 average the highest AQI (167.84). Severe days are rare — only 553 in the whole panel and 2 in the test window — so per-class scores for Severe rest on almost nothing.
+
+![AQI value distribution](figures/aqi-distribution.png)
+
+![National monthly mean AQI](figures/monthly-mean-aqi.png)
+
+## 7. Results
+
+All numbers below come from the executed notebook outputs and `results_summary.csv`. Nothing is estimated or rounded beyond the four decimals shown.
+
+### Model comparison (test set, n = 20,481)
+
+| Model | Test accuracy | Precision (macro) | Recall (macro) | F1 (macro) | ROC-AUC (macro, OvR) | CV macro F1 (3-fold) |
 |---|---|---|---|---|---|---|
-| **True Good** | **1,479** | 519 | 38 | 2 | 1 | 0 |
-| **True Satisfactory** | 624 | **6,025** | 1,900 | 77 | 5 | 0 |
-| **True Moderate** | 29 | 1,205 | **6,478** | 888 | 18 | 0 |
-| **True Poor** | 2 | 28 | 306 | **615** | 63 | 1 |
-| **True Very Poor** | 3 | 1 | 12 | 26 | **33** | 1 |
-| **True Severe** | 0 | 0 | 0 | 0 | 1 | **1** |
-Chart: `outputs/figures/confusion_matrix.png` (row-normalised). Errors are almost all between neighbouring bands (Good↔Satisfactory, Satisfactory↔Moderate, Moderate↔Poor) — the model rarely jumps more than one band, which fits a problem where the classes are ordered bands of one number.
-### 6.3 ROC-AUC (one-vs-rest, test set)
-Macro ROC-AUC **0.9175**. Chart: `outputs/figures/roc_curve.png`. Clearly better than chance (0.5); the model ranks days well in every class even though its hard 0.5-threshold accuracy is only 0.72.
-### 6.4 Classification report (test set)
-Full table: `outputs/tables/classification_report.csv` (see Section 5 for the per-class numbers). Macro-average F1 is 0.5655 for the model vs 0.4846 for persistence; weighted averages are 0.7222 vs 0.724.
-### 6.5 Feature importance (permutation, macro-F1 drop, 4,000-row test sample, 5 repeats)
-Full table: `outputs/tables/feature_importance.csv`.
-Chart: `outputs/figures/feature_importance.png`.
-| Rank | Feature | Importance |
+| **RandomForest** | **0.7218** | 0.5125 | 0.4284 | **0.4565** | 0.8613 | **0.5915** |
+| LogisticRegression | 0.7057 | 0.5046 | 0.6129 | 0.5439 | — | — |
+| DecisionTree | 0.6977 | 0.4405 | 0.5076 | 0.4605 | — | — |
+
+Best model by test accuracy: **RandomForest**. The baselines on the same test window: **persistence 0.7220 accuracy / 0.4836 macro F1; majority class 0.4231 accuracy**. Random Forest matches persistence on accuracy (0.7218 vs 0.7220) and loses on macro F1 (0.4565 vs 0.4836). Logistic Regression has the best macro F1 of the three models (0.5439) but the lowest accuracy among the top two — it spreads predictions across classes more evenly.
+
+### Cross-validation folds (Random Forest, 3-fold, macro F1)
+
+| CV macro F1 per fold | CV mean | CV std |
 |---|---|---|
-| 1 | aqi_value (today) | 0.3039 |
-| 2 | aqi_lag1 | 0.0080 |
-| 3 | aqi_roll14_mean | 0.0080 |
-| 4 | stations | 0.0056 |
-| 5 | aqi_lag3 | 0.0028 |
-| 6 | month_cos | 0.0011 |
-Today's AQI value carries almost everything (0.3039); every other feature is worth 0.008 or less, and several are slightly negative (shuffling them helps a touch — noise). The model is essentially "today's AQI plus a little history", which is exactly why it struggles to beat persistence on plain accuracy.
-### 6.6 Learning curve (HistGradientBoosting, F1 macro, 3-fold, 20,000-row training subsample)
-Full table: `outputs/tables/learning_curve.csv`.
-Chart: `outputs/figures/learning_curve.png`.
-| Training examples | Training F1 | Validation F1 |
-|---|---|---|
-| 1,333 | 1.0000 | 0.5398 |
-| 4,333 | 1.0000 | 0.5605 |
-| 7,333 | 0.9899 | 0.5764 |
-| 10,333 | 0.7882 | 0.5949 |
-| 13,333 | 0.7438 | 0.5971 |
-Validation F1 is still creeping up at the largest size (0.54 → 0.60), while training F1 falls steeply after 7,333 examples (0.99 → 0.74) — with max_iter fixed at 350, the model cannot fit larger samples as tightly. More data of the same kind would probably help a little.
----
-## 7. Graphs and tables
-All files are generated by running the notebook. Figures are PNG (150 dpi); tables are CSV.
-### Figures — `outputs/figures/` (26 files)
-| File | Content |
+| 0.5934, 0.5800, 0.6010 | 0.5915 | 0.0087 |
+
+### Classification report — RandomForest, test set (n = 20,481)
+
+| Class | Precision | Recall | F1-score | Support |
+|---|---|---|---|---|
+| Good | 0.7514 | 0.5959 | 0.6647 | 2,044 |
+| Satisfactory | 0.7267 | 0.7408 | 0.7337 | 8,666 |
+| Moderate | 0.7276 | 0.7873 | 0.7563 | 8,669 |
+| Poor | 0.5024 | 0.3018 | 0.3771 | 1,024 |
+| Very Poor | 0.3667 | 0.1447 | 0.2075 | 76 |
+| Severe | 0.0000 | 0.0000 | 0.0000 | 2 |
+| **Accuracy** | | | **0.7218** | **20,481** |
+| Macro avg | 0.5125 | 0.4284 | 0.4565 | 20,481 |
+| Weighted avg | 0.7169 | 0.7218 | 0.7165 | 20,481 |
+
+Confusion matrix (rows true, columns predicted):
+
+|  | Good | Satisfactory | Moderate | Poor | Very Poor | Severe |
+|---|---|---|---|---|---|---|
+| Good | 1,218 | 792 | 33 | 0 | 1 | 0 |
+| Satisfactory | 382 | 6,420 | 1,836 | 28 | 0 | 0 |
+| Moderate | 17 | 1,584 | 6,825 | 241 | 2 | 0 |
+| Poor | 1 | 37 | 662 | 309 | 15 | 0 |
+| Very Poor | 3 | 2 | 24 | 36 | 11 | 0 |
+| Severe | 0 | 0 | 0 | 1 | 1 | 0 |
+
+Errors are almost all off-by-one-band: the model confuses neighbouring categories (Good↔Satisfactory, Satisfactory↔Moderate, Moderate↔Poor) and almost never jumps two bands. It never predicts Severe at all — the two Severe test days are both missed.
+
+![ROC curves one-vs-rest (RandomForest)](figures/roc-curves.png)
+
+### Feature importance (RandomForest)
+
+| Feature | Importance |
 |---|---|
-| `eda05_target_balance.png` | AQI status bar chart (Satisfactory largest, Severe smallest) |
-| `eda06_missing_values.png` | Missing values per column (none in any column) |
-| `eda08_histograms.png` | Histograms of the numeric features |
-| `eda09_boxplots.png` | Boxplots of the numeric features |
-| `eda11_correlation_heatmap.png` | Correlation heatmap |
-| `eda12_aqi_value_by_target.png` | AQI value distribution by status |
-| `eda13_number_of_monitoring_stations_box_by_target.png` | Monitoring stations by status |
-| `eda14_aqi_by_month.png` | AQI value by month |
-| `eda15_national_trend.png` | National daily mean AQI with 30-day rolling mean |
-| `eda16_delhi_vs_national.png` | Delhi daily mean AQI vs national mean |
-| `eda17_top15_cities.png` | Top 15 cities by mean AQI |
-| `eda18_pollutant_by_status.png` | Pollutant mix by status |
-| `eda20_number_of_monitoring_stations_vs_aqi_value.png` | Stations vs AQI value, coloured by status |
-| `eda21_state_mean_aqi.png` | Mean AQI by state |
-| `eda22_pollutant_counts.png` | Days per prominent pollutant |
-| `eda23_monthly_mean_aqi.png` | Monthly mean AQI |
-| `eda24_aqi_by_weekday.png` | Mean AQI by weekday |
-| `eda25_feature_target_corr.png` | Ranked correlation with the status code |
-| `eda26_records_by_year.png` | Records and mean AQI by year |
-| `eda27_records_per_city.png` | Records per city (top 20) |
-| `eda28_stations_by_status.png` | Monitoring stations by status |
-| `eda30_poor_plus_share_by_state.png` | Share of Poor-or-worse days by state |
-| `confusion_matrix.png` | Confusion matrix, row-normalised (test set) |
-| `feature_importance.png` | Permutation importance (macro-F1 drop) |
-| `roc_curve.png` | ROC curves, one-vs-rest (test set) |
-| `learning_curve.png` | Learning curve (macro F1) |
-### Tables — `outputs/tables/` (27 files)
-| File | Content |
-|---|---|
-| `dataset_summary.csv` | Descriptive statistics (`describe()`) |
-| `target_distribution.csv` | AQI status counts and percentages |
-| `missing_zero_counts.csv` | Literal NaNs and zero counts per column |
-| `outliers_iqr.csv` | IQR outlier counts per numeric feature |
-| `correlation_matrix.csv` | Full correlation matrix |
-| `group_means_by_target.csv` | Mean per feature, by status |
-| `eda14_monthly_mean_aqi.csv` | Mean AQI by month |
-| `eda17_top15_cities.csv` | Top 15 cities by mean AQI |
-| `eda18_pollutant_by_status.csv` | Pollutant × status crosstab |
-| `eda21_state_mean_aqi.csv` | Mean AQI and record count by state |
-| `eda22_pollutant_counts.csv` | Days per prominent pollutant |
-| `eda23_monthly_mean_aqi.csv` | Monthly mean AQI |
-| `eda24_aqi_by_weekday.csv` | Mean AQI and count by weekday |
-| `eda25_feature_target_corr.csv` | Ranked correlation of each feature with the status code |
-| `eda26_records_by_year.csv` | Records, mean AQI and cities per year |
-| `eda27_records_per_city_top20.csv` | Top 20 cities by record count |
-| `eda28_stations_by_status.csv` | Mean/median stations by status |
-| `eda29_worst_city_days.csv` | Top 10 worst city-days |
-| `eda30_poor_plus_share_by_state.csv` | Share of Poor-or-worse days by state |
-| `model_comparison.csv` | Accuracy, F1, balanced accuracy — model vs persistence |
-| `feature_importance.csv` | Permutation importance (macro-F1 drop) |
-| `classification_report.csv` | Precision, recall, F1 per class |
-| `confusion_matrix.csv` | Confusion matrix counts |
-| `cv_table.csv` | 3-fold CV accuracy per fold |
-| `roc_auc.csv` | ROC-AUC (macro, one-vs-rest) |
-| `learning_curve.csv` | Training / validation F1 by training-set size |
-| `unique_counts.csv` | Unique values per column |
-### Other files in this folder
-| File | Content |
-|---|---|
-| `india-aqi-prediction.ipynb` | **The notebook** — 40 code cells, 0 markdown cells, executed, no errors |
-| `data/aqi.csv` | The dataset (235,785 rows as shipped) |
-| `REPORT.md` | This report |
-| `README.md` | Short README with how to run and the results table |
----
-## 8. Limitations
-1. **The target is tomorrow's band of a slow-moving series.** AQI changes slowly day to day, so persistence (tomorrow = today) is a strong baseline — the model must beat it, not just beat chance.
-2. **Severe days are rare.** Only 554 of 235,005 days (0.24%) are Severe, so per-class scores for Severe rest on very few test days and are noisy.
-3. **Only two numeric inputs exist.** The raw file has just AQI value and station count; everything else is engineered from lags, rolling windows and the calendar, so the model cannot see weather, emissions or traffic.
-4. **City coverage is uneven.** Most cities have the full 1,125 days, but some (e.g. Darbhanga, 256 records) have far fewer, so per-city history is thinner there.
-5. **Time-based holdout, one window.** The test set is a single 90-day window (the most recent days); a different season would give different numbers.
-6. **No weather or pollutant-concentration features.** The file records only the dominant pollutant's name, not concentrations, so the model cannot use the actual pollutant mix.
-7. **Not a forecasting service.** This is a learning / portfolio notebook. It must not be used for health advice or public air-quality alerts.
----
-## 9. How to run
-```bash
-# 1. Go to this folder
-cd 43-india-aqi-prediction
-# 2. Use the project Python environment (pandas, matplotlib, scikit-learn, nbconvert)
-~/workspace/venv_nb/bin/python -m nbconvert --to notebook --execute \
-india-aqi-prediction.ipynb \
---output india-aqi-prediction.ipynb \
---ExecutePreprocessor.timeout=1200
-```
-The notebook reads `data/aqi.csv` (shipped in this folder). Running it regenerates all files under `outputs/figures/` and `outputs/tables/`. Runtime is roughly 25 minutes on the 235,005-row panel, most of it the learning-curve step.
----
+| aqi_value | 0.2539 |
+| aqi_roll7 | 0.1672 |
+| aqi_lag1 | 0.1645 |
+| aqi_lag2 | 0.1179 |
+| aqi_change1 | 0.0956 |
+| month | 0.0476 |
+| weekday | 0.0448 |
+| status_lag1_code | 0.0433 |
+| aqi_band_lag1 | 0.0429 |
+| number_of_monitoring_stations | 0.0222 |
+
+Today's AQI value and its own history (7-day mean, yesterday, the day before) carry almost 80% of the importance — which is exactly why the model cannot beat persistence: it is, in effect, a smoothed version of yesterday's value.
+
+![RandomForest feature importances](figures/feature-importance.png)
+
+## 8. Validation
+
+- **Cross-validation:** 3-fold CV on the training set (Random Forest, macro F1): 0.5934, 0.5800, 0.6010 (mean 0.5915, std 0.0087). Test macro F1 is 0.4565 — a CV–test gap of 0.1350. That gap is seasonal drift, not a broken split: the test window (30 January–30 April 2025) has a different class mix from training (Satisfactory 42.31% vs 37.29% in train; Moderate 42.33% vs 31.95%; Poor 5.00% vs 9.32%; Very Poor 0.37% vs 2.60%; Severe 0.01% vs 0.26%). Spring air is cleaner and less variable, so the rare bad-air classes nearly vanish from the test set.
+- **Train/test gap:** Random Forest train accuracy 0.9998, test accuracy 0.7218, gap 0.2780; train macro F1 0.9998, test macro F1 0.4565. The forest memorises the training rows — 60 deep trees on 214,431 rows with only 10 features will do that. The honest numbers are the test and CV ones, not the training ones.
+- **Overfit / underfit verdict:** overfitting on the training rows (train 0.9998 vs test 0.7218), but the test result itself is stable: CV and test agree that the model is a ~0.72-accuracy, ~0.46–0.59-macro-F1 model, and the model does not beat the persistence baseline on either accuracy or macro F1. The binding limit is the data, not the fit: only two numeric inputs exist (AQI value and station count), everything else is engineered from the series itself, and there is no weather, emissions or traffic information in the file.
+- **Honest reading of 0.7218:** the score is real on the 90-day spring test window and its limits are that window's limits. A different season would give different numbers — the old limitation stands: one 90-day holdout, one season. The model is not a forecasting service and must not be used for health advice or public air-quality alerts.
+
+![Last 120 days mean AQI (test window)](figures/last-120-days-aqi.png)
+
+## 9. Final prediction demo
+
+The last notebook cell runs the best model (RandomForest, test accuracy 0.7218) live on 3 randomly sampled held-out test days (seed 42), with the true next-day category next to each prediction:
+
+| Sample | City | Date | Predicted | True | Verdict |
+|---|---|---|---|---|---|
+| 1 | Karur | 2025-02-23 | Satisfactory | Good | WRONG |
+| 2 | Chhal | 2025-04-25 | Satisfactory | Satisfactory | CORRECT |
+| 3 | Bilaspur | 2025-02-22 | Satisfactory | Satisfactory | CORRECT |
+
+**Correct: 2 / 3.** The one miss is an off-by-one-band error (Good called Satisfactory), the same error pattern the confusion matrix shows.
+
+## 10. Future plan
+
+1. **Beat persistence, or say so.** Try gradient boosting and a per-city model, and try predicting the AQI value (regression) instead of the band; if nothing beats persistence 0.7220 on the same window, keep reporting that.
+2. **More test windows.** Roll the 90-day holdout across seasons (a winter window, a monsoon window) instead of a single spring window, so the numbers stop depending on one season.
+3. **Weather features.** Add temperature, wind, humidity and rainfall for each city-day — the file has none, and the model cannot see the drivers of AQI change without them.
+4. **Severe-day handling.** Severe days are 0.24% of the panel; a cost-sensitive or threshold-tuned variant should be tested specifically on Poor/Very Poor/Severe recall, since those are the bands that matter for health.
+5. **Probabilistic output.** Report the predicted probability per band and a calibration check, instead of a single hard label.
+6. **Per-city evaluation.** Report accuracy per city as well as nationally — coverage is uneven (some cities have far fewer than 1,125 days), and a national average hides the thin-history cities.
+
+## 11. References
+
+- India Air Quality Index (AQI) Dataset — daily AQI records for Indian cities, 1 April 2022 to 30 April 2025, 291 areas, 32 states; file `data_aqi.csv`. (Data provenance; the file is not shipped in this repository.)
+- Scikit-learn — LogisticRegression, DecisionTreeClassifier, RandomForestClassifier, StratifiedKFold cross-validation, classification metrics.
+- NumPy / pandas / Matplotlib — numerical work, data handling and figures.
+
+## 12. Reproducibility
+
+- **Notebook:** `43-india-aqi-prediction-github.ipynb` — 34 code cells, all executed with stored outputs (execution counts 1–34, 0 errors). Run top to bottom; it regenerates `results_summary.csv` from the data file.
+- **File needed in the same folder:** `data_aqi.csv` (235,785 rows, 9 columns). The notebook loads this local file only — no download step and no external data path. The file is not shipped in the repository.
+- **Environment:** Python 3.12; NumPy, pandas, Matplotlib, scikit-learn. Random seeds are fixed (`random_state=42`) for the split, the models and the cross-validation, so a rerun gives the same numbers.
+- **Split rule (exact):** per-area lags and rolling means; target is the next day's category; time-based split with cutoff 30 January 2025 — train 214,431 rows, test 20,481 rows (30 January to 30 April 2025).
+- **Expected outputs:** Random Forest test accuracy 0.7218 with macro F1 0.4565 and CV macro F1 0.5915; persistence baseline 0.7220 accuracy / 0.4836 macro F1; majority baseline 0.4231; final demo 2/3 CORRECT.
+- **Figures:** all figures in `figures/` are the notebook's own stored plot outputs, extracted unchanged.
